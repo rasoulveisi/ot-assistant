@@ -9,11 +9,10 @@
     "test": "ng test --watch=false",
     "prebuild": "node scripts/write-runtime-config.mjs",
     "sync:config": "node scripts/write-runtime-config.mjs",
-    "deploy": "NG_APP_ENV=development NG_APP_API_BASE_URL=http://localhost:8787/api/v1 NG_APP_CLERK_PUBLISHABLE_KEY=pk_test_c2V0dGxlZC1iYWRnZXItNjEuY2xlcmsuYWNjb3VudHMuZGV2JA pnpm build && wrangler pages deploy",
-    "deploy:prod": "NG_APP_ENV=production NG_APP_API_BASE_URL=https://ot-api-dev.otconnect.ir/api/v1 NG_APP_CLERK_PUBLISHABLE_KEY=pk_test_c2V0dGxlZC1iYWRnZXItNjEuY2xlcmsuYWNjb3VudHMuZGV2JA pnpm build && wrangler pages deploy --branch production"
+    "deploy": "NG_APP_ENV=development NG_APP_API_BASE_URL=http://localhost:8787/api/v1 NG_APP_CLERK_PUBLISHABLE_KEY=pk_test_c2V0dGxlZC1iYWRnZXItNjEuY2xlcmsuYWNjb3VudHMuZGV2JA npm run build && wrangler pages deploy",
+    "deploy:prod": "NG_APP_ENV=production NG_APP_API_BASE_URL=https://ot-api-dev.otconnect.ir/api/v1 NG_APP_CLERK_PUBLISHABLE_KEY=pk_test_c2V0dGxlZC1iYWRnZXItNjEuY2xlcmsuYWNjb3VudHMuZGV2JA npm run build && wrangler pages deploy --branch production"
   },
   "private": true,
-  "packageManager": "pnpm@11.5.1",
   "dependencies": {
     "@angular/animations": "^21.2.0",
     "@angular/common": "^21.2.0",
