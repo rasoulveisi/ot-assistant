@@ -32,7 +32,7 @@ export class AuthService {
     ]).then(async ([{ Clerk }, { ui }]) => {
       this.assertClerkKey();
       this.clerk = new Clerk(environment.clerkPublishableKey);
-      await this.clerk.load({ ui });
+      await this.clerk.load({ ui: ui as any });
       
       this.clerk.addListener((payload: any) => {
         const isCurrentlySignedIn = !!payload.session;
