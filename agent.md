@@ -1,0 +1,157 @@
+# OT Assistant - LLM Developer Guide (agent.md)
+
+Welcome! This file provides the context, structure, setup instructions, and guidelines required for any LLM agent or AI coding assistant to understand, build, and extend the **OT Assistant** project.
+
+---
+
+## 1. Project Overview & Architecture
+
+OT Assistant is a lightweight standalone application designed to assist Occupational Therapists (OTs) and their clients. It automates client intake, generates tailored activity plans using AI, and allows progress tracking and simple messaging.
+
+### The Stack:
+- **Frontend (`/web`)**: Angular SPA (version 21+) using the **PrimeNG** component library. Uses **Vitest** for unit testing.
+- **Backend (`/api`)**: Cloudflare Worker built with the **Hono** framework.
+- **Database**: Cloudflare **D1** (SQLite-based distributed database) managed via Wrangler.
+- **Authentication**: **Clerk** handles user accounts, sessions, and roles.
+- **AI Provider**: Backend-only calls to **OpenRouter** (primary model: `openrouter/owl-alpha` with free fallbacks).
+- **Admin Tool (`/backoffice`)**: Lightweight single-page tool using Alpine.js and Tailwind CSS for role management.
+
+```
++-----------------------------------------------------------+
+|                       Browser (UI)                        |
+|   +---------------------+       +---------------------+   |
+|   |   Angular SPA       |       |  Backoffice Admin   |   |
+|   |   (web/localhost:   |       |  (backoffice/index. |   |
+|   |    4200)            |       |   html)             |   |
++---+----------+----------+-------+----------+----------+---+
+               |                             |
+               | (HTTPS / JSON API)          | (Admin Secret Headers)
+               v                             v
++-----------------------------------------------------------+
+|                     Cloudflare Worker                     |
+|                     (api/localhost:8787)                  |
++---------------------+----------------------+--------------+
+                      |                      |
+                      v (D1 SQL)             v (HTTPS Post)
+              +---------------+      +---------------+
+              |  D1 SQLite DB |      |  OpenRouter   |
+              |  (Local/Prod) |      |  OpenAI       |
+              +---------------+      +---------------+
+```
+
+---
+
+## 2. Directory Structure
+
+- [api/](file:///Users/rasoul/rasoul/ot-assistant/api) - Hono API & Cloudflare Worker (backend)
+  - `src/` - Server code (routes, db, services, middlewares)
+  - `migrations/` - SQL schema migrations for Cloudflare D1
+  - `package.json` - Backend tasks & dev scripts
+  - `wrangler.json` - Cloudflare Worker environment & DB bindings
+- [web/](file:///Users/rasoul/rasoul/ot-assistant/web) - Angular Frontend
+  - `src/app/` - Components, services, guards, and routes
+  - `scripts/` - Utilities (e.g. dynamic config synchronization)
+  - `package.json` - Node scripts & dependencies
+- [backoffice/](file:///Users/rasoul/rasoul/ot-assistant/backoffice) - Static HTML page for admin management
+- [docs/](file:///Users/rasoul/rasoul/ot-assistant/docs) - Architectural design specifications and deployment details
+
+---
+
+## 3. Quick Start & Developer Setup
+
+To set up and run the codebase locally:
+
+### 3.1 Backend Setup (`/api`)
+```bash
+cd api
+pnpm install
+
+# Apply local D1 schema migrations
+pnpm db:migrate:local
+
+# Start backend dev server (runs at http://localhost:8787)
+pnpm dev
+```
+*Note: Local variables are loaded from `api/.dev.vars` (e.g., Clerk secrets, OpenRouter API Key, and `BACKOFFICE_SECRET`).*
+
+### 3.2 Frontend Setup (`/web`)
+```bash
+cd web
+pnpm install
+
+# Synchronize runtime environment configurations
+pnpm sync:config
+
+# Start Angular dev server (runs at http://localhost:4200)
+pnpm start
+```
+
+### 3.3 Backoffice Setup (`/backoffice`)
+1. Open the [backoffice/index.html](file:///Users/rasoul/rasoul/ot-assistant/backoffice/index.html) file directly in your browser.
+2. Enter the admin secret key (matching `BACKOFFICE_SECRET` in `api/.dev.vars`, e.g., `supersecret123`).
+3. Use the dashboard to view registered users and assign roles (`therapist`, `client`, `admin`).
+
+---
+
+## 4. Key Rules & Code Guidelines
+
+Any LLM working on this project must adhere to the following conventions:
+
+### 4.1 Database Migrations
+- Schema modifications must be declared as SQL migrations.
+- Create a new migration file: `wrangler d1 migrations create <db_name> <migration_name>` inside the `api` folder.
+- Execute local migrations via: `pnpm db:migrate:local` (runs `wrangler d1 migrations apply ot_assistant_dev --local`).
+
+### 4.2 Configuration Management
+- **No hardcoded secrets**: All credentials/secrets must reside in `api/.dev.vars` for development, or as Cloudflare secrets for production.
+- **Frontend runtime config**: The frontend relies on `web/public/config.js`, which is dynamically generated by `web/scripts/write-runtime-config.mjs`. Never hardcode API base URLs or Clerk keys in Angular service codes.
+
+### 4.3 Authentication & Role Enforcement
+- Clerk JWT validation is enforced in `api/src/middleware/auth.ts`.
+- Every API endpoint that isn't public (e.g., `/health`) expects a valid `Authorization: Bearer <clerk_session_token>` header.
+- Roles are: `therapist`, `client`, `admin`.
+- Ensure role checks are enforced:
+  - Clients can only access their own profiles, intakes, plans, completions, and messaging channels.
+  - Therapists can manage clients linked to them and generate plans.
+
+### 4.4 AI Plan Generation Rules
+- Plan generation should only happen on the Cloudflare Worker backend to protect AI secrets.
+- Use the Hono OpenRouter AI client module. It requests JSON structure:
+  ```json
+  {
+    "title": "Daily Activity Plan",
+    "summary": "Short plain-language summary",
+    "activities": [
+      {
+        "title": "Activity title",
+        "instructions": "Simple instructions",
+        "frequency": "Daily/Weekly",
+        "durationMinutes": 10
+      }
+    ]
+  }
+  ```
+- Store raw API prompts and responses in the `ai_generation_logs` D1 table for diagnostic review, ensuring headers/keys are redacted.
+
+### 4.5 Safety Copy & Disclaimer
+Every user-facing interface involving plans or intake must present this safety copy:
+> **Clinical Safety Notice**: This application provides general activity support and workflow assistance. It is not medical advice. Stop any activity that causes pain, dizziness, numbness, severe fatigue, or worsening symptoms.
+
+---
+
+## 5. Verification Commands
+
+Before completing your tasks, run the following verification checks:
+
+- **Typecheck Backend**:
+  ```bash
+  cd api && pnpm build
+  ```
+- **Test Frontend**:
+  ```bash
+  cd web && pnpm test --watch=false
+  ```
+- **Build Frontend**:
+  ```bash
+  cd web && pnpm build
+  ```
