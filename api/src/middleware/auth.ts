@@ -1,5 +1,17 @@
-import { createMiddleware } from 'hono/factory';
-import { Bindings, AppVariables } from '../types/env';
+import type { Request, Response, NextFunction, RequestHandler } from 'express';
+import type { Bindings, AppRole, AuthContext } from '../types/env';
+
+export type AuthBindings = Pick<
+  Bindings,
+  'DB' | 'APP_ENV' | 'BACKOFFICE_SECRET' | 'CLERK_JWKS_URL' | 'CLERK_ISSUER'
+>;
+
+type AuthHeaders = {
+  authorization?: string | null;
+  devUser?: string | null;
+};
+
+export type AuthLookup = AuthContext;
 
 // Memory cache for JWKS keys to avoid fetching on every request
 const cachedKeys: Record<string, any> = {};
@@ -17,17 +29,16 @@ function base64UrlDecode(str: string): Uint8Array {
 function decodeJwt(jwt: string) {
   const parts = jwt.split('.');
   if (parts.length !== 3) throw new Error('Invalid JWT format');
-  
+
   const header = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[0])));
   const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[1])));
-  
+
   return { header, payload };
 }
 
 async function verifyClerkToken(jwt: string, jwksUri: string): Promise<any> {
   const { header, payload } = decodeJwt(jwt);
-  
-  // Expiration check
+
   const now = Math.floor(Date.now() / 1000);
   if (payload.exp && now > payload.exp) {
     throw new Error('JWT is expired');
@@ -43,7 +54,7 @@ async function verifyClerkToken(jwt: string, jwksUri: string): Promise<any> {
     if (!res.ok) {
       throw new Error(`Failed to fetch JWKS from ${jwksUri}`);
     }
-    const jwks = await res.json() as any;
+    const jwks = (await res.json()) as any;
     for (const key of jwks.keys) {
       cachedKeys[key.kid] = key;
     }
@@ -62,7 +73,7 @@ async function verifyClerkToken(jwt: string, jwksUri: string): Promise<any> {
       hash: 'SHA-256',
     },
     false,
-    ['verify']
+    ['verify'],
   );
 
   const parts = jwt.split('.');
@@ -73,7 +84,7 @@ async function verifyClerkToken(jwt: string, jwksUri: string): Promise<any> {
     'RSASSA-PKCS1-v1_5',
     key,
     signature,
-    message
+    message,
   );
 
   if (!isValid) {
@@ -83,64 +94,83 @@ async function verifyClerkToken(jwt: string, jwksUri: string): Promise<any> {
   return payload;
 }
 
-export const clerkAuth = () => {
-  return createMiddleware<{ Bindings: Bindings; Variables: AppVariables }>(async (c, next) => {
-    // Dev bypass (only in development)
-    if (c.env.APP_ENV === 'development') {
-      const devUser = c.req.header('X-Dev-User');
-      if (devUser === 'therapist' || devUser === 'client' || devUser === 'admin') {
-        c.set('userId', `mock-${devUser}-id`);
-        c.set('role', devUser as 'therapist' | 'client' | 'admin');
-        await next();
-        return;
-      }
-    }
+export const resolveAuthLookup = async (
+  headers: AuthHeaders,
+  bindings: AuthBindings,
+): Promise<AuthLookup> => {
+  const token = headers.authorization?.trim();
+  const devUser = headers.devUser?.trim();
 
-    const authHeader = c.req.header('Authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-      return c.json({ error: 'Unauthorized' }, 401);
+  if (bindings.APP_ENV === 'development' && devUser) {
+    if (devUser === 'therapist' || devUser === 'client' || devUser === 'admin') {
+      return {
+        userId: `mock-${devUser}-id`,
+        role: devUser as AppRole,
+      };
     }
-    
-    const token = authHeader.replace('Bearer ', '');
-    
-    // Backoffice bypass
-    if (c.env.BACKOFFICE_SECRET && token === c.env.BACKOFFICE_SECRET) {
-      c.set('userId', 'backoffice');
-      c.set('role', 'admin');
-      await next();
-      return;
-    }
+  }
 
-    try {
-      const jwksUri = c.env.CLERK_JWKS_URL || `${c.env.CLERK_ISSUER || 'https://settled-badger-61.clerk.accounts.dev'}/.well-known/jwks.json`;
+  if (!token?.startsWith('Bearer ')) {
+    throw new Error('Missing bearer token');
+  }
 
-      const payload = await verifyClerkToken(token, jwksUri);
-      c.set('userId', payload.sub);
-      
-      const user = await c.env.DB.prepare('SELECT role FROM users WHERE clerk_user_id = ?')
-        .bind(payload.sub)
-        .first<{ role: string }>();
-        
-      if (user && user.role) {
-        c.set('role', user.role as 'therapist' | 'client' | 'admin');
-      } else {
-        c.set('role', 'client');
-      }
-      
-      await next();
-    } catch (e) {
-      console.error('Auth error', e);
-      return c.json({ error: 'Unauthorized', message: (e as Error).message }, 401);
-    }
-  });
+  const bearerToken = token.replace('Bearer ', '');
+
+  if (bindings.BACKOFFICE_SECRET && bearerToken === bindings.BACKOFFICE_SECRET) {
+    return {
+      userId: 'backoffice',
+      role: 'admin',
+    };
+  }
+
+  const jwksUri =
+    bindings.CLERK_JWKS_URL ||
+    `${bindings.CLERK_ISSUER || 'https://settled-badger-61.clerk.accounts.dev'}/.well-known/jwks.json`;
+  const payload = await verifyClerkToken(bearerToken, jwksUri);
+
+  const user = await bindings.DB.prepare('SELECT role FROM users WHERE clerk_user_id = ?')
+    .bind(payload.sub)
+    .first<{ role: string }>();
+
+  return {
+    userId: payload.sub,
+    role:
+      user?.role === 'therapist' ||
+      user?.role === 'client' ||
+      user?.role === 'admin' ||
+      user?.role === 'none'
+        ? (user.role as AppRole)
+        : 'client',
+  };
 };
 
-export const requireRole = (allowedRoles: ('therapist' | 'client' | 'admin')[]) => {
-  return createMiddleware<{ Variables: AppVariables }>(async (c, next) => {
-    const role = c.get('role');
-    if (!allowedRoles.includes(role)) {
-      return c.json({ error: 'Forbidden' }, 403);
+export const createExpressClerkAuth = (bindings: AuthBindings): RequestHandler => {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const lookup = await resolveAuthLookup(
+        {
+          authorization: req.get('Authorization'),
+          devUser: req.get('X-Dev-User'),
+        },
+        bindings,
+      );
+
+      req.auth = lookup;
+      next();
+    } catch (error) {
+      console.error('Auth error', error);
+      res.status(401).json({ error: 'Unauthorized', message: (error as Error).message });
     }
-    await next();
-  });
+  };
+};
+
+export const requireRole = (allowedRoles: AppRole[]): RequestHandler => {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const role = req.auth?.role;
+    if (!role || !allowedRoles.includes(role)) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    next();
+  };
 };

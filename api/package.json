@@ -8,15 +8,20 @@
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
     "build": "npm run typecheck",
-    "test": "echo \"No backend tests defined\" && exit 0",
+    "test": "tsx --test src/routes/*.test.ts",
+    "test:me-route": "tsx --test src/routes/me.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply ot_assistant_dev --local"
   },
   "dependencies": {
     "@clerk/backend": "^1.19.0",
-    "hono": "^4.6.0"
+    "cors": "^2.8.5",
+    "express": "^5.0.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241112.0",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "tsx": "^4.16.2",
     "typescript": "^5.6.3",
     "wrangler": "^3.87.0"
   }

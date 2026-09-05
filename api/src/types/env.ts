@@ -13,7 +13,17 @@ export type Bindings = {
   BACKOFFICE_SECRET?: string;
 };
 
-export type AppVariables = {
+export type AppRole = 'therapist' | 'client' | 'admin' | 'none';
+
+export type AuthContext = {
   userId: string;
-  role: 'therapist' | 'client' | 'admin';
+  role: AppRole;
 };
+
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: AuthContext;
+    }
+  }
+}

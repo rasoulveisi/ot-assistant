@@ -1,31 +1,37 @@
-import { Hono } from 'hono';
-import { Bindings, AppVariables } from '../types/env';
+import express from 'express';
 import { requireRole } from '../middleware/auth';
+import type { Bindings, AppRole } from '../types/env';
 
-const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>();
+export const createBackofficeRouter = (bindings: Bindings): express.Router => {
+  const router = express.Router();
 
-// Only admin can access backoffice routes
-app.use('/*', requireRole(['admin']));
+  // Only admin can access backoffice routes
+  router.use(requireRole(['admin']));
 
-app.get('/users', async (c) => {
-  const users = await c.env.DB.prepare('SELECT id, clerk_user_id, email, role FROM users').all();
-  return c.json(users.results || []);
-});
+  router.get('/users', async (_req, res) => {
+    const users = await bindings.DB.prepare('SELECT id, clerk_user_id, email, role FROM users').all();
+    res.json(users.results || []);
+  });
 
-app.patch('/users/:id/role', async (c) => {
-  const id = c.req.param('id');
-  const body = await c.req.json();
-  const { role } = body;
-  
-  if (!['therapist', 'client', 'admin'].includes(role)) {
-    return c.json({ error: 'Invalid role' }, 400);
-  }
-  
-  await c.env.DB.prepare('UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-    .bind(role, id)
-    .run();
-    
-  return c.json({ success: true });
-});
+  router.patch('/users/:id/role', async (req, res) => {
+    const id = String(req.params.id);
+    const body = req.body as { role?: string };
+    const { role } = body;
 
-export default app;
+    if (!role || !['therapist', 'client', 'admin'].includes(role)) {
+      res.status(400).json({ error: 'Invalid role' });
+      return;
+    }
+
+    await bindings.DB.prepare('UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .bind(role as AppRole, id)
+      .run();
+
+    res.json({ success: true });
+  });
+
+  return router;
+};
+
+export default createBackofficeRouter;
+
