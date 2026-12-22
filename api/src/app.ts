@@ -53,10 +53,10 @@ export const createExpressApp = (bindings: Bindings): express.Express => {
     'http://localhost:4200',
     'https://ot-assitant.netlify.app',
     'https://ot-assistant.netlify.app',
-    'https://ot-assistant.otconnect.ir',
-    'http://ot-assistant.otconnect.ir',
-    'https://ot-api-dev.otconnect.ir',
-    'http://ot-api-dev.otconnect.ir',
+    'https://ot-assistant.devbench.ir',
+    'http://ot-assistant.devbench.ir',
+    'https://ot-api-dev.devbench.ir',
+    'http://ot-api-dev.devbench.ir',
   ];
 
   app.use(

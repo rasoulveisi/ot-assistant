@@ -336,9 +336,9 @@ This copy should appear in the intake flow, generated plan view, and client dash
 
 | Surface | Local | Dev Deploy | Production |
 | --- | --- | --- | --- |
-| Frontend origin | `http://localhost:4200` | `https://dev-otassistant.otconnect.ir` | `https://otassistant.otconnect.ir` |
-| Backoffice origin | `http://localhost:4300` | `https://bo-dev-otassistant.otconnect.ir` | `https://bo-otassistant.otconnect.ir` |
-| API base URL | `http://localhost:8787/api/v1` | `https://api-dev-otassistant.otconnect.ir/api/v1` | `https://api-otassistant.otconnect.ir/api/v1` |
+| Frontend origin | `http://localhost:4200` | `https://dev-otassistant.devbench.ir` | `https://otassistant.devbench.ir` |
+| Backoffice origin | `http://localhost:4300` | `https://bo-dev-otassistant.devbench.ir` | `https://bo-otassistant.devbench.ir` |
+| API base URL | `http://localhost:8787/api/v1` | `https://api-dev-otassistant.devbench.ir/api/v1` | `https://api-otassistant.devbench.ir/api/v1` |
 | Clerk key | `pk_test_*` | `pk_test_*` | `pk_live_*` |
 | D1 database | `ot_assistant_local` | `ot_assistant_dev` | `ot_assistant_prod` |
 | AI key | local backend secret | dev Worker secret | production Worker secret |
@@ -371,10 +371,10 @@ Worker vars:
 
 Domain decisions:
 
-- Production frontend: `otassistant.otconnect.ir`.
-- Dev frontend: `dev-otassistant.otconnect.ir`.
-- Production backoffice: `bo-otassistant.otconnect.ir`.
-- Dev backoffice: `bo-dev-otassistant.otconnect.ir`.
+- Production frontend: `otassistant.devbench.ir`.
+- Dev frontend: `dev-otassistant.devbench.ir`.
+- Production backoffice: `bo-otassistant.devbench.ir`.
+- Dev backoffice: `bo-dev-otassistant.devbench.ir`.
 
 Auth decisions:
 

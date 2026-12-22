@@ -7,7 +7,7 @@ export const openapiSpec = {
   },
   servers: [
     {
-      url: "https://ot-api-dev.otconnect.ir",
+      url: "https://ot-api-dev.devbench.ir",
       description: "Production Server"
     }
   ],
