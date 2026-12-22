@@ -1,17 +1,17 @@
-import { Hono } from 'hono';
-import { Bindings, AppVariables } from '../types/env';
+import express from 'express';
+import type { Bindings, AppRole } from '../types/env';
 
-const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>();
-
-async function getClientWithOwnership(c: any, clientId: string) {
-  const userId = c.get('userId');
-  const role = c.get('role');
-
-  const client = await c.env.DB.prepare(
-    'SELECT therapist_user_id, client_user_id FROM clients WHERE id = ?'
+async function getClientWithOwnership(
+  bindings: Bindings,
+  clientId: string,
+  userId: string,
+  role: AppRole,
+) {
+  const client = (await bindings.DB.prepare(
+    'SELECT therapist_user_id, client_user_id FROM clients WHERE id = ?',
   )
     .bind(clientId)
-    .first() as { therapist_user_id: string | null; client_user_id: string | null } | null;
+    .first()) as { therapist_user_id: string | null; client_user_id: string | null } | null;
 
   if (!client) {
     return null;
@@ -29,62 +29,82 @@ async function getClientWithOwnership(c: any, clientId: string) {
   return { ...client, isAuthorized: true };
 }
 
-app.get('/client/:clientId', async (c) => {
-  const clientId = c.req.param('clientId');
-  const userId = c.get('userId');
-  const authorizedClient = await getClientWithOwnership(c, clientId);
+export const createMessagesRouter = (bindings: Bindings): express.Router => {
+  const router = express.Router();
 
-  if (!authorizedClient) {
-    return c.json({ error: 'Client profile not found' }, 404);
-  }
+  router.get('/client/:clientId', async (req, res) => {
+    const clientId = String(req.params.clientId);
+    const userId = req.auth!.userId;
+    const role = req.auth!.role;
 
-  if (!authorizedClient.isAuthorized) {
-    return c.json({ error: 'Forbidden' }, 403);
-  }
+    const authorizedClient = await getClientWithOwnership(bindings, clientId, userId, role);
 
-  await c.env.DB.prepare(
-    'UPDATE messages SET read_at = CURRENT_TIMESTAMP WHERE client_id = ? AND sender_user_id != ? AND read_at IS NULL'
-  )
-    .bind(clientId, userId)
-    .run();
+    if (!authorizedClient) {
+      res.status(404).json({ error: 'Client profile not found' });
+      return;
+    }
 
-  const messages = await c.env.DB.prepare('SELECT * FROM messages WHERE client_id = ? ORDER BY created_at ASC')
-    .bind(clientId)
-    .all();
+    if (!authorizedClient.isAuthorized) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
 
-  return c.json(messages.results || []);
-});
+    await bindings.DB.prepare(
+      'UPDATE messages SET read_at = CURRENT_TIMESTAMP WHERE client_id = ? AND sender_user_id != ? AND read_at IS NULL',
+    )
+      .bind(clientId, userId)
+      .run();
 
-app.post('/client/:clientId', async (c) => {
-  const clientId = c.req.param('clientId');
-  const userId = c.get('userId');
-  const authorizedClient = await getClientWithOwnership(c, clientId);
+    const messages = await bindings.DB.prepare(
+      'SELECT * FROM messages WHERE client_id = ? ORDER BY created_at ASC',
+    )
+      .bind(clientId)
+      .all();
 
-  if (!authorizedClient) {
-    return c.json({ error: 'Client profile not found' }, 404);
-  }
+    res.json(messages.results || []);
+  });
 
-  if (!authorizedClient.isAuthorized) {
-    return c.json({ error: 'Forbidden' }, 403);
-  }
+  router.post('/client/:clientId', async (req, res) => {
+    const clientId = String(req.params.clientId);
+    const userId = req.auth!.userId;
+    const role = req.auth!.role;
 
-  const body = await c.req.json().catch(() => ({}));
-  const messageBody = body.body || body.text;
+    const authorizedClient = await getClientWithOwnership(bindings, clientId, userId, role);
 
-  if (!messageBody || typeof messageBody !== 'string' || messageBody.trim() === '') {
-    return c.json({ error: 'Message body is required' }, 400);
-  }
+    if (!authorizedClient) {
+      res.status(404).json({ error: 'Client profile not found' });
+      return;
+    }
 
-  const id = crypto.randomUUID();
-  await c.env.DB.prepare('INSERT INTO messages (id, client_id, sender_user_id, body) VALUES (?, ?, ?, ?)')
-    .bind(id, clientId, userId, messageBody.trim())
-    .run();
+    if (!authorizedClient.isAuthorized) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
 
-  const message = await c.env.DB.prepare('SELECT * FROM messages WHERE id = ?')
-    .bind(id)
-    .first();
+    const body = (req.body || {}) as { body?: string; text?: string };
+    const messageBody = body.body || body.text;
 
-  return c.json(message);
-});
+    if (!messageBody || typeof messageBody !== 'string' || messageBody.trim() === '') {
+      res.status(400).json({ error: 'Message body is required' });
+      return;
+    }
 
-export default app;
+    const id = crypto.randomUUID();
+    await bindings.DB.prepare(
+      'INSERT INTO messages (id, client_id, sender_user_id, body) VALUES (?, ?, ?, ?)',
+    )
+      .bind(id, clientId, userId, messageBody.trim())
+      .run();
+
+    const message = await bindings.DB.prepare('SELECT * FROM messages WHERE id = ?')
+      .bind(id)
+      .first();
+
+    res.json(message);
+  });
+
+  return router;
+};
+
+export default createMessagesRouter;
+
